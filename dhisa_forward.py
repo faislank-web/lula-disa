@@ -18,7 +18,7 @@ TUJUAN_1 = -1001761206921
 client = TelegramClient(StringSession(RAW_SESSION.strip()), API_ID, API_HASH, sequential_updates=True)
 
 REQ_LINK_TEXT = "Yang Mau Cuss Requestin [DISINI](https://t.me/+0S7aEJ6a3FZlYTY1)"
-FOOTER = "\n\nSalam dari Via@ @Colectionn_My"
+FOOTER = "\n\nSalam dari Viaa @Colectionn_My"
 
 LINK_LABEL_RE = re.compile(
     r"\b(?:download|watch|stream|mirror|source|link|via)\s*(?:via|from|at|on)?\s*:?.*$",
