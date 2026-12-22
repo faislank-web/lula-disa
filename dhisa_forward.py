@@ -18,7 +18,20 @@ TUJUAN_1 = -1001761206921
 client = TelegramClient(StringSession(RAW_SESSION.strip()), API_ID, API_HASH, sequential_updates=True)
 
 REQ_LINK_TEXT = "Yang Mau Cuss Requestin [DISINI](https://t.me/+0S7aEJ6a3FZlYTY1)"
-FOOTER = "\n\nSalam dari Vi@ @Colectionn_My"
+FOOTER = "\n\nSalam dari Via@ @Colectionn_My"
+
+LINK_LABEL_RE = re.compile(
+    r"\b(?:download|watch|stream|mirror|source|link|via)\s*(?:via|from|at|on)?\s*:?.*$",
+    flags=re.IGNORECASE,
+)
+DOMAIN_RE = re.compile(
+    r"\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\.(?:com|net|org|io|tv|me|xyz|site|info|co|gg|to|cc|app|live|pro|online|store|club)(?:/\S*)?\b",
+    flags=re.IGNORECASE,
+)
+NAIJAPREY_RE = re.compile(
+    r"\bn\s*a\s*[ij]\s*a\s*p\s*r\s*e\s*y(?:\s*[\.\-_|/]\s*\S*)?\b",
+    flags=re.IGNORECASE,
+)
 
 
 def adalah_series(teks: str) -> bool:
@@ -35,31 +48,45 @@ def adalah_series(teks: str) -> bool:
     return any(re.search(p, teks, flags=re.IGNORECASE) for p in pola)
 
 
-def proses_teks_custom(teks: str) -> str:
+def bersihkan_teks_dan_link(teks: str) -> str:
     if not teks:
-        return f"Update Baru 🎬\n\nYakinnn nih gada yg mau???\n\n{REQ_LINK_TEXT}{FOOTER}"
+        return ""
 
-    # Ambil baris pertama non-kosong sebagai judul
-    baris_awal = [b.strip() for b in teks.splitlines() if b.strip()]
-    judul = baris_awal[0] if baris_awal else "Update Baru 🎬"
+    hasil = teks
+    # 1. Hapus link HTML & Markdown (termasuk teks/labelnya)
+    hasil = re.sub(r"<a\b[^>]*>.*?</a>", "", hasil, flags=re.IGNORECASE | re.DOTALL)
+    hasil = re.sub(r"\[[^\]]*\]\([^)]*\)", "", hasil)
+    hasil = re.sub(r"\[[^\]]*\]\[[^\]]*\]", "", hasil)
 
-    # Hapus prefix tanda kurung, semua link/mention, dan baris Download via
-    judul = re.sub(r"^\[[^\]]+\]\s*", "", judul)
-    judul = re.sub(r"https?://\S+", "", judul)
-    judul = re.sub(r"t\.me/\S+", "", judul)
-    judul = re.sub(r"@\S+", "", judul)
-    judul = re.sub(r"Download\s+via\s*:?.*", "", judul, flags=re.IGNORECASE)
-    judul = re.sub(r"[_`~]", "", judul).strip()
+    # 2. Hapus URL, t.me, @mention, dan nama/domain naijaprey / najiaprey
+    hasil = re.sub(r"\b(?:https?://|t\.me/|telegram\.me/|telegram\.dog/|www\.)\S+", "", hasil, flags=re.IGNORECASE)
+    hasil = re.sub(r"@\S+", "", hasil)
+    hasil = NAIJAPREY_RE.sub("", hasil)
+    hasil = DOMAIN_RE.sub("", hasil)
 
-    if not judul:
-        judul = "Update Baru 🎬"
+    # 3. Hapus tulisan/label tautan seperti "Download via..."
+    hasil = LINK_LABEL_RE.sub("", hasil)
 
-    # Tetap memakai frasa dari kamus aslimu (Series Update untuk season/episode,
-    # dan "Yakinnn nih gada yg mau???" untuk film)
-    if adalah_series(teks):
-        status_block = "Series Update"
-    else:
-        status_block = "Yakinnn nih gada yg mau???"
+    # 4. Rapikan sisa tanda baca/markdown mentah
+    hasil = re.sub(r"[_`~*<>[\]]", "", hasil)
+    hasil = re.sub(r"\s*[|•·\-–—:]+\s*$", "", hasil)
+    hasil = re.sub(r"\s{2,}", " ", hasil)
+    return hasil.strip()
+
+
+def proses_teks_custom(teks: str) -> str:
+    status_block = "Series Update" if adalah_series(teks) else "Yakinnn nih gada yg mau???"
+
+    if not teks:
+        return f"Update Baru 🎬\n\n{status_block}\n\n{REQ_LINK_TEXT}{FOOTER}"
+
+    judul = "Update Baru 🎬"
+    for baris in teks.splitlines():
+        baris_bersih = re.sub(r"^\[[^\]]+\]\s*", "", baris.strip())
+        baris_bersih = bersihkan_teks_dan_link(baris_bersih)
+        if baris_bersih:
+            judul = baris_bersih
+            break
 
     return f"{judul}\n\n{status_block}\n\n{REQ_LINK_TEXT}{FOOTER}"
 
