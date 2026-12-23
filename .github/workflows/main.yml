@@ -2,7 +2,7 @@ name: Dhisa Forwarder System
 
 on:
   schedule:
-    - cron: '0 */2 * * *' # Otomatis jalan setiap 2 jam (UTC)
+    - cron: '0 * * * *' # Otomatis jalan setiap 1 jam (UTC)
   workflow_dispatch:      # Tombol manual
 
 jobs:
