@@ -31,4 +31,4 @@ jobs:
           SESSION_STRING: ${{ secrets.SESSION_STRING }}
           LOOP_MODE: "0"
           PYTHONUNBUFFERED: "1"
-        run: python bot.py
+        run: python dhisa_forward.py
