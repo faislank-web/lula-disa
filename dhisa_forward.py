@@ -24,6 +24,15 @@ RAW_GROQ_KEYS = (
 ).strip()
 GROQ_KEYS = [k.strip() for k in RAW_GROQ_KEYS.split(",") if k.strip()]
 
+GROQ_MODELS = [
+    m.strip()
+    for m in (
+        os.environ.get("GROQ_MODEL")
+        or "openai/gpt-oss-20b,openai/gpt-oss-120b,qwen/qwen3.8-27b"
+    ).split(",")
+    if m.strip()
+]
+
 LOOP_MODE = os.environ.get("LOOP_MODE", "1").strip().lower() in {"1", "true", "yes", "on"}
 LOOP_INTERVAL_SECONDS = int(os.environ.get("LOOP_INTERVAL_SECONDS", "1800"))
 
@@ -116,7 +125,6 @@ def ekstrak_judul_dan_tahun(judul_bersih: str) -> tuple[str, str]:
         else:
             judul_query = teks
 
-    # Hapus label kualitas/format di akhir yang sering bikin TMDb gagal match
     judul_query = re.sub(
         r"\b(?:CAM|HDCAM|TS|HDTS|WEB-?DL|WEBRip|BluRay|BRRip|1080p|720p|480p|TAMAT)\b",
         " ",
@@ -157,51 +165,53 @@ def terjemahkan_groq_sync(teks: str) -> str:
         return ""
     if not GROQ_KEYS:
         print("ℹ️ GROQ_KEYS kosong; pakai sinopsis asli dari TMDb.")
-        return teks
+        return re.sub(r"[_`*~]", "", teks).strip()
 
     global _groq_idx
-    for _ in range(len(GROQ_KEYS)):
-        key = GROQ_KEYS[_groq_idx % len(GROQ_KEYS)]
-        _groq_idx += 1
-        try:
-            resp = requests.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": "llama-3.1-8b-instant",
-                    "temperature": 0.2,
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": (
-                                "Terjemahkan sinopsis film berikut ke Bahasa Indonesia yang "
-                                "natural, ringkas, dan akurat. Output hanya teks terjemahan saja."
-                            ),
-                        },
-                        {"role": "user", "content": teks},
-                    ],
-                },
-                timeout=20,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                hasil = (
-                    data.get("choices", [{}])[0]
-                    .get("message", {})
-                    .get("content", "")
-                    .strip()
+    for model_name in GROQ_MODELS:
+        for _ in range(len(GROQ_KEYS)):
+            key = GROQ_KEYS[_groq_idx % len(GROQ_KEYS)]
+            _groq_idx += 1
+            try:
+                resp = requests.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": model_name,
+                        "temperature": 0.2,
+                        "messages": [
+                            {
+                                "role": "system",
+                                "content": (
+                                    "Terjemahkan sinopsis film berikut ke Bahasa Indonesia yang "
+                                    "natural, ringkas, dan akurat. Output hanya teks terjemahan saja."
+                                ),
+                            },
+                            {"role": "user", "content": teks},
+                        ],
+                    },
+                    timeout=20,
                 )
-                if hasil:
-                    return re.sub(r"[_`*~]", "", hasil).strip()
-            else:
-                print(f"⚠️ Groq HTTP {resp.status_code}: {resp.text[:120]}")
-        except Exception as e:
-            print(f"⚠️ Groq translate gagal: {e}")
+                if resp.status_code == 200:
+                    data = resp.json()
+                    hasil = (
+                        data.get("choices", [{}])[0]
+                        .get("message", {})
+                        .get("content", "")
+                        .strip()
+                    )
+                    if hasil:
+                        return re.sub(r"[_`*~]", "", hasil).strip()
+                if resp.status_code == 404:
+                    print(f"⚠️ Groq HTTP 404 untuk model '{model_name}', coba model berikutnya.")
+                    break
+                print(f"⚠️ Groq HTTP {resp.status_code} ({model_name}): {resp.text[:120]}")
+            except Exception as e:
+                print(f"⚠️ Groq translate gagal ({model_name}): {e}")
 
-    # Fallback agar sinopsis tidak hilang total saat semua Groq key gagal
     return re.sub(r"[_`*~]", "", teks).strip()
 
 
