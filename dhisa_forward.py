@@ -116,6 +116,13 @@ def ekstrak_judul_dan_tahun(judul_bersih: str) -> tuple[str, str]:
         else:
             judul_query = teks
 
+    # Hapus label kualitas/format di akhir yang sering bikin TMDb gagal match
+    judul_query = re.sub(
+        r"\b(?:CAM|HDCAM|TS|HDTS|WEB-?DL|WEBRip|BluRay|BRRip|1080p|720p|480p|TAMAT)\b",
+        " ",
+        judul_query,
+        flags=re.IGNORECASE,
+    )
     judul_query = re.sub(r"\s*\([^)]*\)\s*$", "", judul_query)
     judul_query = re.sub(r"\s{2,}", " ", judul_query).strip(" -–—|.,")
     return (judul_query or teks).strip(), tahun
@@ -134,10 +141,23 @@ def pilih_kandidat_tmdb(results: list[dict], tahun: str) -> dict | None:
     return results[0]
 
 
+def _tmdb_headers_and_params(extra: dict | None = None) -> tuple[dict, dict]:
+    params = dict(extra or {})
+    headers = {"Accept": "application/json"}
+    if TMDB_KEY.startswith("eyJ"):
+        headers["Authorization"] = f"Bearer {TMDB_KEY}"
+    else:
+        params["api_key"] = TMDB_KEY
+    return headers, params
+
+
 def terjemahkan_groq_sync(teks: str) -> str:
     teks = (teks or "").strip()
-    if not teks or not GROQ_KEYS:
+    if not teks:
         return ""
+    if not GROQ_KEYS:
+        print("ℹ️ GROQ_KEYS kosong; pakai sinopsis asli dari TMDb.")
+        return teks
 
     global _groq_idx
     for _ in range(len(GROQ_KEYS)):
@@ -176,13 +196,18 @@ def terjemahkan_groq_sync(teks: str) -> str:
                 )
                 if hasil:
                     return re.sub(r"[_`*~]", "", hasil).strip()
+            else:
+                print(f"⚠️ Groq HTTP {resp.status_code}: {resp.text[:120]}")
         except Exception as e:
             print(f"⚠️ Groq translate gagal: {e}")
-    return ""
+
+    # Fallback agar sinopsis tidak hilang total saat semua Groq key gagal
+    return re.sub(r"[_`*~]", "", teks).strip()
 
 
 def ambil_sinopsis_tmdb_sync(judul_bersih: str) -> str:
     if not TMDB_KEY:
+        print("⚠️ TMDB_KEY kosong.")
         return ""
 
     judul_query, tahun = ekstrak_judul_dan_tahun(judul_bersih)
@@ -192,43 +217,58 @@ def ambil_sinopsis_tmdb_sync(judul_bersih: str) -> str:
 
     sinopsis = ""
     try:
-        params = {
-            "api_key": TMDB_KEY,
-            "query": judul_query,
-            "language": "id-ID",
-        }
+        results: list[dict] = []
+        search_attempts = [
+            {"query": judul_query, "language": "id-ID", **({"year": tahun} if tahun else {})},
+            {"query": judul_query, "language": "en-US"},
+        ]
         if tahun:
-            params["year"] = tahun
+            search_attempts.insert(1, {"query": judul_query, "language": "id-ID"})
 
-        resp = requests.get("https://api.themoviedb.org/3/search/movie", params=params, timeout=15)
-        resp.raise_for_status()
-        results = resp.json().get("results") or []
-
-        if not results and tahun:
-            params.pop("year", None)
-            resp = requests.get("https://api.themoviedb.org/3/search/movie", params=params, timeout=15)
-            resp.raise_for_status()
+        for params_in in search_attempts:
+            headers, params = _tmdb_headers_and_params(params_in)
+            resp = requests.get(
+                "https://api.themoviedb.org/3/search/movie",
+                headers=headers,
+                params=params,
+                timeout=15,
+            )
+            if resp.status_code != 200:
+                print(f"⚠️ TMDb search HTTP {resp.status_code} untuk '{judul_query}': {resp.text[:120]}")
+                continue
             results = resp.json().get("results") or []
+            if results:
+                break
 
         kandidat = pilih_kandidat_tmdb(results, tahun)
-        if kandidat:
-            movie_id = kandidat["id"]
-            detail_id = requests.get(
+        if not kandidat:
+            print(f"ℹ️ TMDb tidak menemukan hasil untuk '{judul_query}' (tahun={tahun or '-'}).")
+            _tmdb_cache[cache_key] = ""
+            return ""
+
+        movie_id = kandidat["id"]
+        headers_id, params_id = _tmdb_headers_and_params({"language": "id-ID"})
+        detail_id = requests.get(
+            f"https://api.themoviedb.org/3/movie/{movie_id}",
+            headers=headers_id,
+            params=params_id,
+            timeout=15,
+        ).json()
+        sinopsis = (detail_id.get("overview") or "").strip()
+
+        if not sinopsis:
+            headers_en, params_en = _tmdb_headers_and_params({"language": "en-US"})
+            detail_en = requests.get(
                 f"https://api.themoviedb.org/3/movie/{movie_id}",
-                params={"api_key": TMDB_KEY, "language": "id-ID"},
+                headers=headers_en,
+                params=params_en,
                 timeout=15,
             ).json()
-            sinopsis = (detail_id.get("overview") or "").strip()
-
-            if not sinopsis:
-                detail_en = requests.get(
-                    f"https://api.themoviedb.org/3/movie/{movie_id}",
-                    params={"api_key": TMDB_KEY, "language": "en-US"},
-                    timeout=15,
-                ).json()
-                en_overview = (detail_en.get("overview") or "").strip()
-                if en_overview:
-                    sinopsis = terjemahkan_groq_sync(en_overview)
+            en_overview = (detail_en.get("overview") or "").strip()
+            if en_overview:
+                sinopsis = terjemahkan_groq_sync(en_overview)
+            else:
+                print(f"ℹ️ TMDb movie_id={movie_id} ({judul_query}) tidak punya overview id-ID maupun en-US.")
     except Exception as e:
         print(f"⚠️ TMDb error untuk '{judul_bersih}': {e}")
 
