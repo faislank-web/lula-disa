@@ -5,12 +5,17 @@ on:
     - cron: '0 */2 * * *' # Otomatis jalan setiap 2 jam (UTC)
   workflow_dispatch:      # Tombol manual
 
+permissions:
+  contents: write
+
+concurrency:
+  group: dhisa-forwarder-system
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
-    permissions:
-      contents: write
+    timeout-minutes: 25
 
     steps:
       - name: Checkout Code
@@ -27,13 +32,17 @@ jobs:
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install telethon pytz
+          python -m pip install telethon pytz requests
 
       - name: Run Dhisa Forwarder
         env:
           API_ID: ${{ secrets.API_ID }}
           API_HASH: ${{ secrets.API_HASH }}
           SESSION_STRING: ${{ secrets.SESSION_STRING }}
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+          GROQ_KEYS: ${{ secrets.GROQ_KEYS }}
+          LOOP_MODE: "0"
+          PYTHONUNBUFFERED: "1"
         run: python dhisa_forward.py
 
       - name: Simpan Progres (Update Last ID)
@@ -46,6 +55,7 @@ jobs:
             echo "Tidak ada perubahan ID"
             exit 0
           fi
+          BRANCH="${GITHUB_REF_NAME:-main}"
           git commit -m "Update Last ID: $(cat last_id.txt) [skip ci]"
-          git pull --rebase origin main
-          git push origin main
+          git pull --rebase --autostash origin "$BRANCH"
+          git push origin "HEAD:$BRANCH"
