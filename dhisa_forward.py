@@ -38,7 +38,7 @@ LOOP_INTERVAL_SECONDS = int(os.environ.get("LOOP_INTERVAL_SECONDS", "1800"))
 
 SUMBER = -1002995882102
 INVITE_HASH = "sNyJkqkda3o5MjQ0"
-TUJUAN_1 = -1001761206921
+TUJUAN_1 = -1005629712656
 
 client = TelegramClient(StringSession(RAW_SESSION), API_ID, API_HASH, sequential_updates=True)
 
